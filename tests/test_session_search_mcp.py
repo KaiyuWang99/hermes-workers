@@ -49,7 +49,16 @@ def test_search_reuses_registered_native_handler_and_defaults(monkeypatch):
     assert server.handlers["session_search"](query="previous decision") == '{"results":[]}'
     assert calls[0]["query"] == "previous decision"
     assert calls[0]["current_session_id"] == "claude-session"
-    assert calls[0]["limit"] == 3
+    # Reuse whatever default the installed Hermes schema declares; 0.23 stopped
+    # publishing the old limit=3 default.
+    schema = native.SESSION_SEARCH_SCHEMA
+    default_limit = (
+        schema.get("parameters", {})
+        .get("properties", {})
+        .get("limit", {})
+        .get("default")
+    )
+    assert calls[0]["limit"] == default_limit
     assert calls[0]["db"] is None  # native search opens/closes its own profile DB
     assert set(server.handlers) == {"session_search"}
     assert model_tools._AGENT_LOOP_TOOLS == before

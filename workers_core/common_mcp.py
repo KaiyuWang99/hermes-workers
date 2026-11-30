@@ -9,6 +9,21 @@ from typing import Any, Iterable
 WORKER_MCP_SERVER = "hermes-worker"
 
 
+def _native_mcp_modules():
+    """Return Hermes' MCP common/config/transport modules on either layout.
+
+    Hermes 0.23 moved ``tools/mcp_tool_*.py`` into ``tools/mcp/``; the old
+    import names remain valid only on earlier 0.22.x installs.
+    """
+    try:
+        from tools.mcp import common, config, transport
+    except ModuleNotFoundError:
+        from tools import mcp_tool_common as common
+        from tools import mcp_tool_config as config
+        from tools import mcp_tool_transport as transport
+    return common, config, transport
+
+
 def write_mcp_config(
     run_dir: Path, servers: dict[str, dict[str, Any]]
 ) -> Path:
@@ -31,11 +46,9 @@ def worker_mcp_servers(
     """Translate the profile's native MCP selection into Claude connection entries."""
     from agent import runtime_cwd
     from hermes_cli.kanban_db_dispatch import _worker_profile_scope
-    from tools.mcp_tool_common import mcp_server_enabled
-    from tools.mcp_tool_config import _load_mcp_config
-    from tools.mcp_tool_transport import _connect_inputs
     from toolsets import get_toolset, resolve_toolset
 
+    common_mod, config_mod, transport_mod = _native_mcp_modules()
     enabled_names = set(toolsets)
     selected: dict[str, dict[str, Any]] = {}
     with _worker_profile_scope(hermes_home):
@@ -51,15 +64,15 @@ def worker_mcp_servers(
                 pending.extend((get_toolset(value) or {}).get("includes", []))
         cwd_token = runtime_cwd.set_session_cwd(workspace) if workspace else None
         try:
-            for name, raw in _load_mcp_config().items():
+            for name, raw in config_mod._load_mcp_config().items():
                 canonical = f"mcp-{name}"
                 included = bool(selected_tools.intersection(resolve_toolset(canonical)))
-                if not mcp_server_enabled(raw) or not (
+                if not common_mod.mcp_server_enabled(raw) or not (
                     name in expanded_names or canonical in expanded_names
                     or enabled_names.intersection({"all", "*"}) or included
                 ):
                     continue
-                inputs, _header_names = _connect_inputs(name, raw)
+                inputs, _header_names = transport_mod._connect_inputs(name, raw)
                 if "url" in raw:
                     url, headers = inputs
                     entry = {
@@ -90,7 +103,7 @@ def inherited_mcp_toolsets(hermes_home: str) -> list[str]:
     its canonical ``mcp-*`` toolset preserves those built-in Hermes tools.
     """
     from hermes_cli.kanban_db_dispatch import _worker_profile_scope
-    from tools.mcp_tool_config import _load_mcp_config
 
+    _common, config_mod, _transport = _native_mcp_modules()
     with _worker_profile_scope(hermes_home):
-        return [f"mcp-{name}" for name in _load_mcp_config()]
+        return [f"mcp-{name}" for name in config_mod._load_mcp_config()]

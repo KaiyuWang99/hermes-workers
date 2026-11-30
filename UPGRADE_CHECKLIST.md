@@ -265,13 +265,14 @@ Verify: `python -c "import inspect; from agent.managed_worker import _construct_
   context; a rename loses identity, memory or Skills silently or fails spawn.
   Verify: `pytest -q tests/test_worker_context.py`.
 - `hermes_cli.plugins.discover_plugins`,
-  `tools.mcp_tool_config._load_mcp_config`,
-  `tools.mcp_tool_transport._connect_inputs`,
-  `tools.mcp_tool_common.mcp_server_enabled` and
+  `tools.mcp.config._load_mcp_config`,
+  `tools.mcp.transport._connect_inputs`,
+  `tools.mcp.common.mcp_server_enabled` and
   `toolsets.get_toolset/resolve_toolset` resolve MCP servers inside the active
   profile scope; a change duplicates or omits servers or prevents the bridge
-  from starting.
-  Verify: `pytest -q tests/test_mcp_inheritance.py`.
+  from starting. `workers_core.common_mcp._native_mcp_modules()` falls back to
+  the pre-0.23 `tools.mcp_tool_*` modules on Hermes 0.22.x.
+  Verify: `pytest -q tests/test_mcp_inheritance.py tests/test_audit_fixes.py`.
 - `model_tools.get_tool_definitions/handle_function_call`,
   `_AGENT_LOOP_TOOLS`,
   `agent.transports.hermes_tools_mcp_server._signature_from_schema` and

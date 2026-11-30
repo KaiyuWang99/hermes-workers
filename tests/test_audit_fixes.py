@@ -10,7 +10,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from workers_core import common, config, process_group
+from workers_core import common, common_mcp, config, process_group
 from workers_core.backends import codex, opencode
 
 
@@ -143,7 +143,8 @@ def test_exited_worker_cleanup_does_not_depend_on_live_leader(tmp_path, monkeypa
 def test_direct_mcp_uses_native_alias_and_composite_selection(tmp_path, monkeypatch, selection, registered):
     import toolsets
     from tools.registry import ToolRegistry
-    from tools import mcp_tool_config
+
+    mcp_config = common_mcp._native_mcp_modules()[1]
 
     registry = ToolRegistry()
     if registered:
@@ -151,7 +152,7 @@ def test_direct_mcp_uses_native_alias_and_composite_selection(tmp_path, monkeypa
         registry.register_toolset_alias("audit", "mcp-audit")
     monkeypatch.setattr(toolsets, "_registry", lambda: registry)
     monkeypatch.setitem(toolsets.TOOLSETS, "audit-composite", {"tools": [], "includes": ["mcp-audit"]})
-    monkeypatch.setattr(mcp_tool_config, "_load_mcp_config", lambda: {
+    monkeypatch.setattr(mcp_config, "_load_mcp_config", lambda: {
         "audit": {"command": sys.executable}, "disabled": {"command": sys.executable, "enabled": False}})
     assert set(common.worker_mcp_servers(str(tmp_path), selection)) == {"audit"}
 

@@ -7,13 +7,13 @@ import sys
 
 import pytest
 
-from workers_core import capability_mcp, common, config
+from workers_core import capability_mcp, common, common_mcp, config
 from workers_core.backends import claudecode
 
 
 def _select(monkeypatch, servers, toolsets):
     import hermes_cli.kanban_db_dispatch as dispatch
-    import tools.mcp_tool_config as native_config
+    native_config = common_mcp._native_mcp_modules()[1]
 
     monkeypatch.setattr(dispatch, "_worker_profile_scope", lambda _home: nullcontext())
     monkeypatch.setattr(native_config, "_load_mcp_config", lambda: servers)
@@ -33,7 +33,7 @@ def test_enabled_servers_need_no_card_declaration(monkeypatch):
 
 
 def test_http_and_sse_keep_native_connection_inputs(monkeypatch):
-    import tools.mcp_tool_transport as transport
+    transport = common_mcp._native_mcp_modules()[2]
 
     calls = []
 
@@ -93,8 +93,8 @@ def test_profile_loader_inherits_portable_servers_and_restores_scope(tmp_path, m
 
 
 def test_connection_error_restores_profile_and_workspace(tmp_path, monkeypatch):
-    import tools.mcp_tool_config as native_config
-    import tools.mcp_tool_transport as transport
+    native_config = common_mcp._native_mcp_modules()[1]
+    transport = common_mcp._native_mcp_modules()[2]
     from agent import runtime_cwd
     from hermes_constants import get_hermes_home
 
@@ -169,7 +169,7 @@ def test_launch_marks_direct_servers_and_ignores_old_card_directive(tmp_path, mo
 
 @pytest.mark.parametrize("all_off", [False, True])
 def test_mcp_off_omits_direct_servers_but_keeps_required_bridge(tmp_path, monkeypatch, all_off):
-    import tools.mcp_tool_config as native_config
+    native_config = common_mcp._native_mcp_modules()[1]
 
     task = SimpleNamespace(id="test-card", assignee="default", skills=["missing-skill"])
     home = tmp_path / "profile"
@@ -215,7 +215,7 @@ def test_mcp_off_native_subtraction_preserves_colliding_builtin_toolsets(tmp_pat
     import model_tools
     import toolsets
     from tools.registry import ToolRegistry
-    import tools.mcp_tool_config as native_config
+    native_config = common_mcp._native_mcp_modules()[1]
 
     registry = ToolRegistry()
     registry.register("mcp_browser_test", "mcp-browser", {}, lambda: "{}")
