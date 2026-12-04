@@ -65,13 +65,15 @@ function withHooks(runtime, callback) { hookRuntime = runtime; runtime.begin(); 
 }
 function register(overrides = {}) {
   const registrations = [], settingsPages = []
-  plugin.register({ i18n: { register: value => { locales = value }, t: key => locales.en[key] || key }, registerMany: items => registrations.push(...items), registerSettingsPage: page => settingsPages.push(page), rest: async () => { throw new Error('Registration must not fetch') }, ...overrides })
+  plugin.register({ i18n: { register: value => { locales = value }, t: key => locales.en[key] || key }, registerMany: items => registrations.push(...items), register: item => registrations.push(item), registerSettingsPage: page => settingsPages.push(page), rest: async () => { throw new Error('Registration must not fetch') }, ...overrides })
   return { registrations, settingsPages }
 }
 const { registrations, settingsPages } = register()
 assert.equal(plugin.id, 'workers'); assert.equal(settingsPages.length, 1); assert.equal(settingsPages[0].id, 'settings'); assert.equal(settingsPages[0].title, 'Workers'); assert.equal(settingsPages[0].children, undefined)
 assert.ok(registrations.every(item => !item.area.startsWith('titleBar.')))
 assert.ok(registrations.some(item => item.id === 'page' && item.data.path === '/workers'))
+const nav = registrations.find(item => item.id === 'nav')
+assert.equal(nav.area, 'sidebar.nav'); assert.equal(nav.data.path, '/workers'); assert.equal(nav.data.label, 'Workers')
 const settingsEntry = settingsPages[0].render(), scopedPage = settingsEntry.type(settingsEntry.props), pageScope = scopedPage.props.scope
 assert.equal(settingsEntry.props.embedded, true); assert.equal(scopedPage.type, WorkersPage)
 
@@ -626,7 +628,7 @@ for (const kind of ['reasoning', 'hooks']) {
     page = test.render()
   }
   assert.equal(one(page, node => node.type === sdk.ToggleRow && node.props.id === 'inheritance-skill_index').props.disabled, true)
-  for (const [id, checked] of [['native-claude-mcp', false], ['native-claude-skills', false], ['native-claude-source-user', false], ['native-claude-source-project', false], ['native-claude-source-local', false], ['native-codex-user-config', true], ['native-opencode-user-config', false], ['native-opencode-project-config', false]]) {
+  for (const [id, checked] of [['native-claude-mcp', false], ['native-claude-skills', false], ['native-claude-source-user', false], ['native-claude-source-project', false], ['native-claude-source-local', false], ['native-claude-block-writes-outside', true], ['native-codex-user-config', true], ['native-opencode-user-config', false], ['native-opencode-project-config', false]]) {
     one(page, node => node.type === sdk.ToggleRow && node.props.id === id).props.onChange(checked)
     page = test.render()
   }
@@ -641,6 +643,7 @@ for (const kind of ['reasoning', 'hooks']) {
   assert.equal(saved.workers['claude-code'].pin_model_aliases, true); assert.equal(saved.workers['claude-code'].pin_subagent_model, true); assert.equal(saved.workers.opencode.retained, 'open'); assert.equal(saved.workers.codex.retained, 'codex')
   assert.deepEqual(saved.inheritance, Object.fromEntries(inheritanceKeys.map(key => [key, false])))
   assert.equal(saved.workers['claude-code'].strict_mcp_config, true)
+  assert.equal(saved.workers['claude-code'].block_writes_outside_working_directories, true)
   assert.equal(saved.workers['claude-code'].native_skills, false)
   assert.deepEqual(saved.workers['claude-code'].settings_sources, [])
   assert.equal(saved.workers.codex.ignore_user_config, false)

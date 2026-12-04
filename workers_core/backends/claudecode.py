@@ -208,6 +208,9 @@ def spawn(
     runtime["pin_model_aliases"] = bool(entry.get("pin_model_aliases", True))
     runtime["pin_subagent_model"] = bool(entry.get("pin_subagent_model", True))
     env["WORKERS_CLAUDE_SILENT_TIMEOUT_SECONDS"] = str(entry.get("silent_timeout_seconds", 0))
+    env["WORKERS_CLAUDE_BLOCK_WRITES_OUTSIDE_WORKING_DIRECTORIES"] = (
+        "1" if entry.get("block_writes_outside_working_directories") is True else "0"
+    )
     state_dir = hermes_root() / "state"
     state_dir.mkdir(parents=True, exist_ok=True)
     safe_id = re.sub(r"[^A-Za-z0-9_.-]", "_", str(task.id)) or "task"

@@ -30,6 +30,9 @@ import { jsx, jsxs } from 'react/jsx-runtime'
 
 const ROUTE = '/workers'
 const SETTINGS_ROUTE = '/settings?tab=plugins&plugin=workers'
+// Public Desktop SDK area, mirrored as a string so older hosts that do not
+// export SIDEBAR_NAV_AREA can still load the rest of this plugin.
+const SIDEBAR_NAV_AREA = 'sidebar.nav'
 
 function WorkersSettingsRedirect() {
   useEffect(() => {
@@ -247,6 +250,7 @@ Object.assign(LOCALES.en, {
   allSupported: 'All supported', unsupported: 'Unsupported',
   permissionMode: 'Permission mode', permissionModeDefault: 'CLI default',
   permissionModeHelp: 'Leave empty to let the Claude CLI choose.',
+  claudeBlockWritesOutside: 'Block writes outside the workspace', claudeBlockWritesOutsideHelp: 'Applies to Write, Edit and NotebookEdit in every permission mode. Shell commands and MCP tools are not covered.',
   permissionModeDanger: 'bypassPermissions disables permission checks; use only in an isolated sandbox.'
 })
 Object.assign(LOCALES.zh, {
@@ -255,6 +259,7 @@ Object.assign(LOCALES.zh, {
   allSupported: '全部支持', unsupported: '不支持',
   permissionMode: '权限模式', permissionModeDefault: 'CLI 默认',
   permissionModeHelp: '留空则由 Claude CLI 决定。',
+  claudeBlockWritesOutside: '禁止写入工作区外', claudeBlockWritesOutsideHelp: '对所有权限模式生效，限制 Write、Edit、NotebookEdit；Shell 命令和 MCP 工具不受此限制。',
   permissionModeDanger: 'bypassPermissions 会跳过所有权限检查，只应在隔离沙箱中使用。'
 })
 Object.assign(LOCALES['zh-hant'], {
@@ -263,6 +268,7 @@ Object.assign(LOCALES['zh-hant'], {
   allSupported: '全部支援', unsupported: '不支援',
   permissionMode: '權限模式', permissionModeDefault: 'CLI 預設',
   permissionModeHelp: '留空則由 Claude CLI 決定。',
+  claudeBlockWritesOutside: '禁止寫入工作區外', claudeBlockWritesOutsideHelp: '對所有權限模式生效，限制 Write、Edit、NotebookEdit；Shell 指令和 MCP 工具不受此限制。',
   permissionModeDanger: 'bypassPermissions 會跳過所有權限檢查，只應在隔離沙箱中使用。'
 })
 Object.assign(LOCALES.ja, {
@@ -271,6 +277,7 @@ Object.assign(LOCALES.ja, {
   allSupported: 'すべて対応', unsupported: '未対応',
   permissionMode: '権限モード', permissionModeDefault: 'CLI 既定',
   permissionModeHelp: '空欄の場合は Claude CLI に任せます。',
+  claudeBlockWritesOutside: 'ワークスペース外への書き込みを禁止', claudeBlockWritesOutsideHelp: 'すべての権限モードで Write / Edit / NotebookEdit を制限します。Shell コマンドと MCP ツールは対象外です。',
   permissionModeDanger: 'bypassPermissions は権限チェックを省略します。隔離されたサンドボックスでのみ使用してください。'
 })
 const INHERITANCE_FIELDS = {
@@ -1035,6 +1042,12 @@ function WorkersPage({ rest, embedded = false, scope }) {
                   ]
                 })
               }),
+              claudeCode.enabled && jsx(ToggleRow, {
+                id: 'native-claude-block-writes-outside', label: t('claudeBlockWritesOutside'),
+                description: t('claudeBlockWritesOutsideHelp'), disabled: saving,
+                checked: Boolean(claudeCode.block_writes_outside_working_directories),
+                onChange: checked => setDraft(current => setWorker(current, 'claude-code', { block_writes_outside_working_directories: checked }))
+              }),
               codex.enabled && jsx(ToggleRow, {
                 id: 'native-codex-user-config', label: t('codexUserConfig'), description: t('codexUserConfigHelp'), disabled: saving,
                 checked: codex.ignore_user_config === false,
@@ -1152,6 +1165,22 @@ const plugin = {
         }
       }
     ])
+    if (typeof ctx.register === 'function') {
+      try {
+        ctx.register({
+          id: 'nav',
+          area: SIDEBAR_NAV_AREA,
+          order: 90,
+          data: {
+            codicon: 'server-process',
+            label: ctx.i18n.t('title'),
+            path: ROUTE
+          }
+        })
+      } catch {
+        // Older Desktop builds may not know the sidebar.nav area.
+      }
+    }
   }
 }
 

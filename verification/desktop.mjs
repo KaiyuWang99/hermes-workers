@@ -25,11 +25,13 @@ const settingsPages = []
 context.plugin.register({
   i18n: { register() {}, t: key => key },
   registerMany: items => contributions.push(...items),
+  register: item => contributions.push(item),
   registerSettingsPage: page => settingsPages.push(page),
   rest() { throw new Error('registration must not call the backend') }
 })
 assert.equal(context.plugin.id, 'workers')
 assert.ok(contributions.some(item => item.id === 'page' && item.area === 'routes' && item.data.path === '/workers'))
+assert.ok(contributions.some(item => item.id === 'nav' && item.area === 'sidebar.nav' && item.data.path === '/workers'))
 assert.ok(contributions.every(item => !item.area.startsWith('titleBar.')))
 assert.ok(contributions.some(item => item.id === 'open' && item.area === 'palette'))
 assert.equal(settingsPages.length, 1)

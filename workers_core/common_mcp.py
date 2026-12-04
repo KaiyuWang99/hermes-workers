@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import types
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -10,17 +11,26 @@ WORKER_MCP_SERVER = "hermes-worker"
 
 
 def _native_mcp_modules():
-    """Return Hermes' MCP common/config/transport modules on either layout.
+    """Return Hermes' MCP common/config/transport modules on any known layout.
 
-    Hermes 0.23 moved ``tools/mcp_tool_*.py`` into ``tools/mcp/``; the old
-    import names remain valid only on earlier 0.22.x installs.
+    Current 0.23: ``tools/mcp/state.py`` holds ``mcp_server_enabled``; the
+    ``tools.mcp`` package is a lazy PEP 562 facade, so ``from tools.mcp import
+    common`` raises ImportError (it has no ``common`` attribute). Intermediately
+    0.23 exposed ``tools/mcp/common.py``; 0.22.x still ships the monolithic
+    ``tools/mcp_tool_*.py`` modules.
     """
     try:
-        from tools.mcp import common, config, transport
-    except ModuleNotFoundError:
-        from tools import mcp_tool_common as common
-        from tools import mcp_tool_config as config
-        from tools import mcp_tool_transport as transport
+        from tools.mcp.state import mcp_server_enabled
+        from tools.mcp import config, transport
+    except ImportError:
+        try:
+            from tools.mcp import common, config, transport
+        except ImportError:
+            from tools import mcp_tool_common as common
+            from tools import mcp_tool_config as config
+            from tools import mcp_tool_transport as transport
+        mcp_server_enabled = common.mcp_server_enabled
+    common = types.SimpleNamespace(mcp_server_enabled=mcp_server_enabled)
     return common, config, transport
 
 

@@ -94,6 +94,10 @@ def test_backend_owned_settings_validation():
         claudecode.validate_settings(
             {**claudecode.defaults(), "sync_hermes_hooks": "false"}
         )
+    with pytest.raises(ValueError, match="block_writes_outside_working_directories"):
+        claudecode.validate_settings(
+            {**claudecode.defaults(), "block_writes_outside_working_directories": "true"}
+        )
     with pytest.raises(ValueError, match="inherit_user_config"):
         opencode.validate_settings(
             {**opencode.defaults(), "inherit_user_config": "false"}

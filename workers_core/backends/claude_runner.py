@@ -324,6 +324,12 @@ def _run_routed(
             )
             if settings_index is not None:
                 settings = _merge_settings(settings, command[settings_index + 1])
+            if env.get("WORKERS_CLAUDE_BLOCK_WRITES_OUTSIDE_WORKING_DIRECTORIES") == "1":
+                permissions = settings.get("permissions")
+                settings["permissions"] = {
+                    **(permissions if isinstance(permissions, dict) else {}),
+                    "blockWritesOutsideWorkingDirectories": True,
+                }
             json.dump(settings, handle, ensure_ascii=False)
             handle.write("\n")
             handle.flush()

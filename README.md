@@ -102,7 +102,7 @@ the stored `workers.<backend>` entry and validated by that backend:
 
 | Backend | Settings page | Configuration file only |
 | --- | --- | --- |
-| Claude Code | model, reasoning, native MCP, native Skills, settings sources, permission mode, hook sync | `binary`, `no_session_persistence`, `tools`, `disallowed_tools`, `silent_timeout_seconds`, `pin_model_aliases`, `pin_subagent_model` |
+| Claude Code | model, reasoning, native MCP, native Skills, settings sources, permission mode, hook sync, block writes outside workspace | `binary`, `no_session_persistence`, `tools`, `disallowed_tools`, `silent_timeout_seconds`, `pin_model_aliases`, `pin_subagent_model` |
 | OpenCode | model, variant, user/project configuration inheritance | `binary`, `agent` |
 | Codex | model, reasoning, fast tier, user configuration | `binary`, `codex_home`, `sandbox`, `network_access`, `ephemeral` |
 | Qoder Worker | model, reasoning | `binary`, `permission_mode` |
@@ -124,6 +124,11 @@ Claude Code uses the Hermes resolver's `api_mode`:
 
 Every fallback entry is routed independently. The bridge is created per attempt
 and reused across goal-mode resume turns.
+
+The optional `block_writes_outside_working_directories` switch adds Claude's
+`permissions.blockWritesOutsideWorkingDirectories` to the per-run `--settings`
+fragment. It constrains `Write`, `Edit` and `NotebookEdit` in every permission
+mode; Bash commands and MCP tools are not covered.
 
 ### Codex
 

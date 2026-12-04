@@ -50,6 +50,7 @@ def defaults() -> dict[str, Any]:
         "model": "",
         "reasoning_effort": "",
         "permission_mode": "",
+        "block_writes_outside_working_directories": False,
         "no_session_persistence": False,
         "strict_mcp_config": False,
         "pin_model_aliases": True,
@@ -71,6 +72,7 @@ def validate_settings(entry: dict[str, Any]) -> dict[str, Any]:
         "pin_subagent_model",
         "native_skills",
         "no_session_persistence",
+        "block_writes_outside_working_directories",
     ):
         if key in result and not isinstance(result[key], bool):
             raise ValueError(f"workers.claude-code.{key} must be a boolean")

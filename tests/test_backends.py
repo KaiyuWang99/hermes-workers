@@ -1005,6 +1005,43 @@ def test_claude_runner_rotates_once_and_restarts(monkeypatch):
     assert rotation_payloads[0]["source"] == "workers-claude-code"
 
 
+def test_claude_runner_adds_workspace_write_guard(monkeypatch, tmp_path):
+    captured = {}
+
+    def fake_run_once(command, _env):
+        settings_path = Path(command[command.index("--settings") + 1])
+        captured["settings"] = json.loads(settings_path.read_text(encoding="utf-8"))
+        return 0, "ok"
+
+    monkeypatch.setattr(claude_runner, "_run_once", fake_run_once)
+    payload = {
+        "command": [
+            "claude",
+            "--settings",
+            json.dumps({"permissions": {"allow": ["Read"]}}),
+            "--print",
+            "hello",
+        ],
+        "env": {
+            "WORKERS_CLAUDE_BLOCK_WRITES_OUTSIDE_WORKING_DIRECTORIES": "1",
+            "WORKERS_CLAUDE_RUN_DIR": str(tmp_path),
+        },
+        "runtime": {
+            "provider": "provider-a",
+            "model": "model-a",
+            "api_mode": "anthropic_messages",
+            "base_url": "https://provider-a.test/v1",
+            "api_key": "key-a",
+            "credential_id": "cred-a",
+        },
+    }
+
+    assert claude_runner.run_payload(payload) == 0
+    permissions = captured["settings"]["permissions"]
+    assert permissions["allow"] == ["Read"]
+    assert permissions["blockWritesOutsideWorkingDirectories"] is True
+
+
 def test_claude_runner_walks_fallback_after_key_rotation_is_exhausted(monkeypatch):
     commands: list[list[str]] = []
     # 429 rotates the pool and is fallback-eligible; transient 5xx stays on the
@@ -1159,7 +1196,11 @@ def test_claude_spawn_inherits_hermes_environment(tmp_path, monkeypatch, inherit
     document["inheritance"]["fallback_models"] = inherit_fallbacks
     monkeypatch.setattr(claudecode, "fallback_entries_for", lambda *_: [] if inherit_fallbacks else pytest.fail("Disabled fallback chain must not be read"))
     document["workers"]["claude-code"].update(
-        {"binary": str(binary), "model": "opencode-go/qwen3.7-plus"}
+        {
+            "binary": str(binary),
+            "model": "opencode-go/qwen3.7-plus",
+            "block_writes_outside_working_directories": True,
+        }
     )
     task = fake_task(skills=[])
     monkeypatch.setattr(
@@ -1225,6 +1266,7 @@ def test_claude_spawn_inherits_hermes_environment(tmp_path, monkeypatch, inherit
     assert claudecode.spawn(launch, config=document) == 1234
     assert captured["env"]["ANTHROPIC_API_KEY"] == "parent-hermes-key"
     assert captured["env"]["HERMES_DOWNSTREAM_SETTING"] == "preserved"
+    assert captured["env"]["WORKERS_CLAUDE_BLOCK_WRITES_OUTSIDE_WORKING_DIRECTORIES"] == "1"
     payload = json.loads(bytes(captured["process"].stdin.data).decode("utf-8"))
     assert payload["runtime"]["api_key"] == "worker-key"
     assert "hermes_hook_settings" not in payload
