@@ -11,6 +11,15 @@ from workers_core import capability_mcp, common, common_mcp, config
 from workers_core.backends import claudecode
 
 
+def test_native_mcp_modules_use_current_models_and_transport():
+    from tools.mcp import models, transport
+
+    common_module, config_module, transport_module = common_mcp._native_mcp_modules()
+    assert common_module.mcp_server_enabled is models.mcp_server_enabled
+    assert config_module._load_mcp_config is transport._load_mcp_config
+    assert transport_module is transport
+
+
 def _select(monkeypatch, servers, toolsets):
     import hermes_cli.kanban_db_dispatch as dispatch
     native_config = common_mcp._native_mcp_modules()[1]

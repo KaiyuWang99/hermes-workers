@@ -13,12 +13,17 @@ WORKER_MCP_SERVER = "hermes-worker"
 def _native_mcp_modules():
     """Return Hermes' MCP common/config/transport modules on any known layout.
 
-    Current 0.23: ``tools/mcp/state.py`` holds ``mcp_server_enabled``; the
-    ``tools.mcp`` package is a lazy PEP 562 facade, so ``from tools.mcp import
-    common`` raises ImportError (it has no ``common`` attribute). Intermediately
-    0.23 exposed ``tools/mcp/common.py``; 0.22.x still ships the monolithic
-    ``tools/mcp_tool_*.py`` modules.
+    Current Hermes keeps enablement in ``models`` and config loading in
+    ``transport``. Earlier layouts expose separate state/common and config
+    modules, or the monolithic ``tools/mcp_tool_*.py`` modules.
     """
+    try:
+        from tools.mcp import models, transport
+    except ImportError:
+        pass
+    else:
+        return models, transport, transport
+
     try:
         from tools.mcp.state import mcp_server_enabled
         from tools.mcp import config, transport
