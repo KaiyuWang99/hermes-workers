@@ -1,7 +1,7 @@
 # External backends: seam, credentials and dispatch semantics
 
 Design draft and reference implementation for independently contributed,
-installable Workers backends (kanban task t_6e16f47d). Upstream refs:
+installable Workers backends. Upstream refs:
 KaiyuWang99/hermes-workers `main` @ `755caa0` (1.7.2); NousResearch/hermes-agent
 PR #170601 head `dcdaac9` (worker-lane seam, unmerged).
 
@@ -67,7 +67,7 @@ plugin's environment.
 A ChatGPT conversation is a consumer client, not a worker API: remote Kanban
 dispatch spawns CLI workers through Hermes profiles (or lanes once #170601
 merges); a chat session does not accept dispatch automatically. Phase 1 event
-subscriptions/callback adapters (t_718f4ea3/t_68b3762e) let a conversation opt
+subscriptions/callback adapters let a conversation opt
 into future events — notification, not execution. Do not claim direct dispatch
 from a ChatGPT conversation, and do not equate a consumer subscription with API
 access.
