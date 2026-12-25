@@ -28,8 +28,10 @@ are peer adapters, not subtypes of the Claude implementation.
 | `dashboard/plugin_api.py` | Profile-scoped HTTP transport, native save, catalog cache and diagnostics |
 | `desktop/plugin.js` | Shared backend panels, local draft, native model menu and resource retry guards |
 
-`BackendSpec.load()` imports the selected module lazily. There is no backend base
-class, service container, dynamic discovery protocol or second scheduler.
+`BackendSpec.load()` imports the selected module lazily; a dotted `module` is
+imported verbatim, so independently contributed packages register through
+`backend_registry.register_backend()` or the `workers.backends` entry-point
+group. There is no backend base class, service container or second scheduler.
 Necessary transport/protocol differences stay in the adapters.
 
 ## Backend interface

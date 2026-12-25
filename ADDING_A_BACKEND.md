@@ -150,3 +150,47 @@ node verification/desktop.mjs
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the full responsibility boundaries and
 the model/option flow.
+
+## 6. Out-of-tree backends (registration seam)
+
+In-tree backends live in `BACKENDS`. An independently contributed package
+registers at runtime instead:
+
+```python
+from workers_core.backend_registry import BackendSpec, register_backend
+
+register_backend(
+    BackendSpec(
+        id="my-cli",
+        label="My CLI Worker",
+        module="my_cli_package.backends.my_cli",  # dotted: imported verbatim
+        model_source="cli",
+        option_kind=None,
+        supervises_children=True,
+        selection_fields=("model", "binary"),
+    )
+)
+```
+
+- Announce the same spec through the `workers.backends` entry-point group to
+  make it installable without import-path setup: the entry point resolves to a
+  `BackendSpec` instance or a factory returning one; failures are logged and
+  reported, never fatal to plugin load.
+- `register_backend()` validates the descriptor (id, label, module, model
+  source, option kind, booleans, non-empty `selection_fields` for external
+  backends) and is idempotent for an identical spec; conflicting metadata needs
+  `replace=True`.
+- `unregister_backend(id)` removes it again (plugin unload, tests). The shared
+  `EXTERNAL_BACKENDS` list, configuration defaults, routing and the dashboard
+  surface observe registration immediately.
+- The adapter module contract in section 2 is unchanged; `load()` imports a
+  dotted module verbatim. See [EXTERNAL_BACKENDS.md](EXTERNAL_BACKENDS.md) for
+  the harness/provider boundary and the credential and dispatch model.
+
+## 7. Exit codes and the worker log trailer
+
+Every worker prints `[kanban-worker-exit] rc=<code>` to its log on exit. Hermes
+maps it (`hermes_cli.kanban_db`): `0` success; `75` (BSD `EX_TEMPFAIL`) rate
+limit — released without counting a failure and cooled down; `78` (BSD
+`EX_CONFIG`) terminal provider configuration rejection — the card parks blocked
+on the first occurrence. Backends must not swallow the trailer.
