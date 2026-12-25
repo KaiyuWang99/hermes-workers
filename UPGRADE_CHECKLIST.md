@@ -292,3 +292,15 @@ Verify: `python -c "import inspect; from agent.managed_worker import _construct_
   Verify: `pytest -q tests/test_claude_hooks.py tests/test_claude_comments.py tests/test_backends.py::test_claude_runner_enters_goal_loop_after_success`.
 - `utils.is_truthy_value` and the remaining direct imports above are exercised
   by the full suite; run the whole test command, not only the named tests.
+
+## External backend registration seam
+
+- `backend_registry.EXTERNAL_BACKENDS` is a plain list mutated in place by
+  `register_backend()`/`unregister_backend()`; `config.py`, `registry.py` and
+  `dashboard/plugin_api.py` import the name by value and rely on the shared
+  object. A refactor to tuples or functions must update all four consumers.
+- The `workers.backends` entry-point group is scanned in `__init__.register()`;
+  a failing descriptor is logged and reported, never fatal.
+- Verify: `pytest -q tests/test_backend_registration.py tests/test_echo_backend.py
+  tests/test_backend_contract.py tests/test_registry.py tests/test_config.py`
+  and `python verification/echo_smoke.py`.
