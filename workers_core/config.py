@@ -89,12 +89,32 @@ def _which(name: str, fallback: str) -> str:
     return str(path.resolve()) if path.is_file() else name
 
 
+def _backend_defaults(spec: Any) -> dict[str, Any]:
+    """Defaults for one backend, isolated from every other adapter.
+
+    A registered backend whose module cannot be imported (stale descriptor,
+    missing dependency) must not poison the whole configuration: record an
+    actionable warning and a disabled placeholder instead.
+    """
+    try:
+        return dict(spec.load().defaults())
+    except Exception as exc:
+        logger.warning(
+            "workers: backend %r default settings unavailable (%s: %s); "
+            "recording a disabled placeholder",
+            spec.id,
+            type(exc).__name__,
+            exc,
+        )
+        return {"enabled": False}
+
+
 def default_config() -> dict[str, Any]:
     return {
         "schema": SCHEMA,
         "routes_by_assignee": {},
         "inheritance": dict(INHERITANCE_DEFAULTS),
-        "workers": {spec.id: spec.load().defaults() for spec in EXTERNAL_BACKENDS},
+        "workers": {spec.id: _backend_defaults(spec) for spec in EXTERNAL_BACKENDS},
     }
 
 
@@ -145,13 +165,33 @@ def validate_config(document: Mapping[str, Any]) -> dict[str, Any]:
     workers = dict(workers)
     for spec in EXTERNAL_BACKENDS:
         if spec.id not in workers:
-            entry = spec.load().defaults()
-        else:
-            entry = workers[spec.id]
-            if not isinstance(entry, Mapping):
-                raise ValueError(f"workers.{spec.id} must be an object")
-            entry = dict(entry)
-        workers[spec.id] = spec.load().validate_settings(entry)
+            workers[spec.id] = _backend_defaults(spec)
+            continue
+        entry = workers[spec.id]
+        if not isinstance(entry, Mapping):
+            raise ValueError(f"workers.{spec.id} must be an object")
+        entry = dict(entry)
+        try:
+            module = spec.load()
+        except Exception as exc:
+            # One broken adapter must not poison the whole document: keep the
+            # saved settings, unvalidated, and say exactly which backend failed.
+            logger.warning(
+                "workers: backend %r module %r failed to import (%s: %s); "
+                "keeping its saved settings unvalidated",
+                spec.id,
+                spec.module,
+                type(exc).__name__,
+                exc,
+            )
+            workers[spec.id] = entry
+            continue
+        try:
+            workers[spec.id] = module.validate_settings(entry)
+        except Exception as exc:
+            # Fail closed on an explicitly configured backend whose settings
+            # do not validate, naming the backend and the cause.
+            raise ValueError(f"workers.{spec.id}: {exc}") from exc
     normalized_routes: dict[str, str] = {}
     routes = document.get("routes_by_assignee") or {}
     if not isinstance(routes, Mapping):

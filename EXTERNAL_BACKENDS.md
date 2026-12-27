@@ -29,14 +29,30 @@ providers are resolved by Hermes, never duplicated per backend:
 - `backend_registry.register_backend(spec)` / `unregister_backend(id)`: runtime
   registration of a validated `BackendSpec`; `EXTERNAL_BACKENDS` is a shared
   list mutated in place so config, routing and the dashboard observe it.
+  Registration imports the adapter module and enforces the section 2 contract
+  (`defaults`, `validate_settings`, `validate_selection`, `model_options`,
+  `list_models`, `doctor`, `spawn`); a bad descriptor fails here with an
+  actionable message, never at first spawn.
 - `BackendSpec.load()` imports a dotted `module` verbatim for out-of-tree
   packages; in-tree modules keep the `workers_core.backends` prefix.
 - `workers.backends` entry-point group: an installed package announces its spec
-  (instance or factory) and `__init__.register()` loads it with per-descriptor
-  failure isolation (logged + reported, never fatal).
+  (instance or factory). `backend_registry.discover_external_backends()` is the
+  single deterministic discovery path (entry points process in name order,
+  per-descriptor failure isolation, idempotent): the plugin `register()` and
+  the dashboard mount both bootstrap through it, so every process boundary
+  observes the same registry.
+- Canonical identity: the plugin host loads this package as
+  `hermes_plugins.<slug>` while the dashboard imports the plugin root as a
+  top-level `workers_core`; the plugin root aliases both spellings to one
+  module object, so there is a single registry state and a single
+  `BackendSpec` identity across plugin, dashboard and worker boundaries.
+- Routing fails closed on an explicitly assigned backend that is stale
+  (unregistered), unimportable, or otherwise unservable: `resolve_backend()`
+  raises with the route named instead of silently falling back to Native;
+  `default_config()`/`validate_config()` isolate one broken adapter instead of
+  poisoning the whole document.
 - Version checks: the plugin floor stays `plugin.yaml requires_hermes`;
-  `compat.check()/require()` gate the private Hermes APIs; registration
-  validation turns a bad descriptor into an actionable error at load time.
+  `compat.check()/require()` gate the private Hermes APIs.
 
 ## 3. Lifecycle contract (unchanged upstream ownership)
 

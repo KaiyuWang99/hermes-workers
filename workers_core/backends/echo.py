@@ -9,6 +9,7 @@ tests and on a mock board without credentials, network or a paid provider run.
 from __future__ import annotations
 
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -52,8 +53,13 @@ def validate_settings(entry: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("workers.echo.exit_code must be an integer in 0-255")
     for key in ("heartbeat_seconds", "duration_seconds"):
         value = result.get(key, 0.0)
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
-            raise ValueError(f"workers.echo.{key} must be a non-negative number")
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+            or value < 0
+        ):
+            raise ValueError(f"workers.echo.{key} must be a finite non-negative number")
     return result
 
 
@@ -157,7 +163,14 @@ def spawn(launch: WorkerLaunchContext, *, config: dict[str, Any]) -> int:
             "WORKERS_ECHO_MCP": json.dumps(sorted(launch.mcp_servers)),
         }
     )
-    log_handle = open(worker_log(str(task.id), launch.board), "ab")
+    # Every failure before the watchdog takes ownership of ``run_dir`` must
+    # leave no stale manifest behind: the log handle, the launch and the
+    # supervision each get an explicit cleanup path.
+    try:
+        log_handle = open(worker_log(str(task.id), launch.board), "ab")
+    except BaseException:
+        shutil.rmtree(run_dir, ignore_errors=True)
+        raise
     process = None
     try:
         process = subprocess.Popen(
@@ -170,6 +183,16 @@ def spawn(launch: WorkerLaunchContext, *, config: dict[str, Any]) -> int:
             start_new_session=True,
         )
         supervise(process.pid, task_id=str(task.id), board=launch.board, cleanup_dir=run_dir)
-    finally:
+    except BaseException:
         log_handle.close()
+        if process is not None:
+            # Launched but unsupervised: stop the orphan before dropping its
+            # private run directory so no runner writes into a removed path.
+            try:
+                process.terminate()
+            except OSError:
+                pass
+        shutil.rmtree(run_dir, ignore_errors=True)
+        raise
+    log_handle.close()
     return int(process.pid)

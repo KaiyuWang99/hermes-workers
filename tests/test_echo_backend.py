@@ -5,6 +5,7 @@ import signal
 import sys
 import time
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -60,6 +61,13 @@ def test_defaults_and_validator_preserve_unknown_fields():
         echo.validate_settings({**entry, "heartbeat_seconds": -1})
 
 
+@pytest.mark.parametrize("key", ["heartbeat_seconds", "duration_seconds"])
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+def test_validator_rejects_non_finite_numbers(key, value):
+    with pytest.raises(ValueError, match="finite non-negative"):
+        echo.validate_settings(_entry(**{key: value}))
+
+
 def test_selection_requires_executable_when_enabled(tmp_path):
     with pytest.raises(ValueError, match="unavailable"):
         echo.validate_selection(_entry(enabled=True, binary=str(tmp_path / "missing")))
@@ -97,6 +105,80 @@ def test_spawn_runs_fake_runner_with_exit_code_and_cleanup(tmp_path, monkeypatch
     new_dirs = set((hermes_root() / "state").glob("workers-echo-*")) - before
     assert new_dirs
     assert _wait(lambda: not any(directory.exists() for directory in new_dirs))
+
+
+def test_popen_failure_leaves_no_stale_manifest(tmp_path, monkeypatch):
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "hermes-home"))
+    from workers_core.config import hermes_root
+
+    state = hermes_root() / "state"
+    state.mkdir(parents=True, exist_ok=True)
+    before = set(state.glob("workers-echo-*"))
+    launch = _launch(tmp_path, "t-echo-popen-fail")
+
+    def _boom(*args, **kwargs):
+        raise OSError("noexec")
+
+    monkeypatch.setattr(echo.subprocess, "Popen", _boom)
+    with pytest.raises(OSError, match="noexec"):
+        echo.spawn(launch, config={"workers": {"echo": _entry(enabled=True)}})
+    assert set(state.glob("workers-echo-*")) == before
+
+
+def test_log_open_failure_leaves_no_stale_manifest(tmp_path, monkeypatch):
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "hermes-home"))
+    from workers_core.config import hermes_root
+
+    state = hermes_root() / "state"
+    state.mkdir(parents=True, exist_ok=True)
+    before = set(state.glob("workers-echo-*"))
+    launch = _launch(tmp_path, "t-echo-log-fail")
+
+    def _boom(_task_id, _board):
+        raise OSError("logdir")
+
+    monkeypatch.setattr(echo, "worker_log", _boom)
+    with pytest.raises(OSError, match="logdir"):
+        echo.spawn(launch, config={"workers": {"echo": _entry(enabled=True)}})
+    assert set(state.glob("workers-echo-*")) == before
+
+
+def test_supervise_failure_terminates_orphan_and_cleans_up(tmp_path, monkeypatch):
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "hermes-home"))
+    from workers_core.config import hermes_root
+
+    state = hermes_root() / "state"
+    state.mkdir(parents=True, exist_ok=True)
+    before = set(state.glob("workers-echo-*"))
+    launch = _launch(tmp_path, "t-echo-sup-fail")
+
+    spawned: dict[str, Any] = {}
+    real_popen = echo.subprocess.Popen
+
+    def _record(*args, **kwargs):
+        process = real_popen(*args, **kwargs)
+        spawned["proc"] = process
+        return process
+
+    monkeypatch.setattr(echo.subprocess, "Popen", _record)
+
+    def _fail(*args, **kwargs):
+        raise RuntimeError("watchdog")
+
+    monkeypatch.setattr(echo, "supervise", _fail)
+    with pytest.raises(RuntimeError, match="watchdog"):
+        echo.spawn(
+            launch,
+            config={"workers": {"echo": _entry(enabled=True, duration_seconds=30)}},
+        )
+    # The unsupervised orphan is stopped, not left running: either the
+    # runner's SIGTERM handler ran (rc 0) or the signal landed during
+    # interpreter startup (rc -15). Both prove termination. Reap through the
+    # Popen object so an earlier _cleanup reaping cannot race the assertion;
+    # wait() returns the normalized exit status directly.
+    status = spawned["proc"].wait(timeout=10)
+    assert status in (0, -15)
+    assert set(state.glob("workers-echo-*")) == before
 
 
 def test_cancellation_writes_terminated_and_trailer(tmp_path, monkeypatch):

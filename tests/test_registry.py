@@ -42,6 +42,54 @@ def test_valid_assignee_route_resolves_legacy_multi_enabled_configuration():
         resolve_backend(task("legacy"), document)
 
 
+def test_stale_route_fails_closed_without_native_fallback():
+    document = default_config()
+    document["routes_by_assignee"] = {"dev": "ghost-backend"}
+    with pytest.raises(ValueError, match="no such backend"):
+        resolve_backend(task("dev"), document)
+
+
+def test_route_to_unimportable_backend_fails_closed():
+    from workers_core.backend_registry import BACKENDS, BackendSpec, unregister_backend
+
+    document = default_config()
+    document["routes_by_assignee"] = {"dev": "broken-backend"}
+    BACKENDS["broken-backend"] = BackendSpec(
+        id="broken-backend",
+        label="Broken",
+        module="no_such_module_q43",
+        model_source="cli",
+        option_kind=None,
+        supervises_children=True,
+        selection_fields=("model",),
+    )
+    try:
+        with pytest.raises(ValueError, match="failed to import"):
+            resolve_backend(task("dev"), document)
+        # No silent native fallback while the explicit route is broken.
+    finally:
+        unregister_backend("broken-backend")
+
+
+def test_backend_module_names_import_failures():
+    from workers_core.backend_registry import BACKENDS, BackendSpec, unregister_backend
+
+    BACKENDS["broken-module"] = BackendSpec(
+        id="broken-module",
+        label="Broken Module",
+        module="no_such_module_q44",
+        model_source="cli",
+        option_kind=None,
+        supervises_children=True,
+        selection_fields=("model",),
+    )
+    try:
+        with pytest.raises(RuntimeError, match="failed to import"):
+            registry.backend_module("broken-module")
+    finally:
+        unregister_backend("broken-module")
+
+
 def test_spawn_resolves_native_settings_in_the_assignee_profile(tmp_path, monkeypatch):
     from hermes_constants import get_hermes_home, reset_hermes_home_override, set_hermes_home_override
     from workers_core import process_group

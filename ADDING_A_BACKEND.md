@@ -175,14 +175,19 @@ register_backend(
 - Announce the same spec through the `workers.backends` entry-point group to
   make it installable without import-path setup: the entry point resolves to a
   `BackendSpec` instance or a factory returning one; failures are logged and
-  reported, never fatal to plugin load.
+  reported, never fatal to plugin load. Discovery is idempotent and is
+  bootstrapped by both the plugin `register()` and the dashboard mount, so the
+  registered backend is visible to every process boundary.
 - `register_backend()` validates the descriptor (id, label, module, model
   source, option kind, booleans, non-empty `selection_fields` for external
-  backends) and is idempotent for an identical spec; conflicting metadata needs
-  `replace=True`.
+  backends), imports the module and enforces the section 2 adapter contract;
+  it is idempotent for an identical spec; conflicting metadata needs
+  `replace=True`. List-shaped `selection_fields` normalize to tuples.
 - `unregister_backend(id)` removes it again (plugin unload, tests). The shared
   `EXTERNAL_BACKENDS` list, configuration defaults, routing and the dashboard
-  surface observe registration immediately.
+  surface observe registration immediately. A route left pointing at an
+  unregistered backend fails closed in `resolve_backend()` with an actionable
+  message instead of silently falling back to Native.
 - The adapter module contract in section 2 is unchanged; `load()` imports a
   dotted module verbatim. See [EXTERNAL_BACKENDS.md](EXTERNAL_BACKENDS.md) for
   the harness/provider boundary and the credential and dispatch model.
