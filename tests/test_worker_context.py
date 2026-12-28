@@ -124,6 +124,30 @@ def test_inheritance_switches_independently_control_injected_context(tmp_path, m
     assert runtime_cwd.scoped_session_cwd() == before_cwd
 
 
+@pytest.mark.parametrize(
+    ("tool", "offered"),
+    [("skill_view", True), ("kanban_show", True), ("delegate_task", False)],
+)
+def test_skill_index_goes_by_the_tools_in_the_worker_toolsets(tmp_path, tool, offered):
+    home, workspace = _profile(tmp_path, "selected")
+    for name, condition in (
+        ("needs-the-tool", f"requires_tools: [{tool}]"),
+        ("replaces-the-tool", f"fallback_for_tools: [{tool}]"),
+    ):
+        skill = home / "skills" / name
+        skill.mkdir(parents=True)
+        (skill / "SKILL.md").write_text(
+            f"---\nname: {name}\ndescription: Use when testing.\n"
+            f"metadata:\n  hermes:\n    {condition}\n---\nBody.\n"
+        )
+    prompt = common._profile_context_prompt(
+        task_id="card", session_id="session", hermes_home=str(home),
+        workspace=str(workspace), toolsets=["skills", "delegation"],
+    )
+    assert ("needs-the-tool" in prompt) is offered
+    assert ("replaces-the-tool" in prompt) is not offered
+
+
 def test_skills_off_skips_unavailable_card_preload_without_removing_discovery_tools(tmp_path):
     home, workspace = _profile(tmp_path, "selected")
     prompt = common._profile_context_prompt(

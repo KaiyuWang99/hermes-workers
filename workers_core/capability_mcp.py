@@ -7,7 +7,7 @@ import os
 import sys
 from typing import Any
 
-from .common_mcp import WORKER_MCP_SERVER
+from .common_mcp import WORKER_MCP_SERVER, unbridged_tools
 
 
 def _toolsets(key: str = "WORKERS_HERMES_TOOLSETS") -> list[str]:
@@ -23,7 +23,7 @@ def create_server():
 
     discover_plugins()
     from mcp.server import MCPServer
-    from model_tools import _AGENT_LOOP_TOOLS, get_tool_definitions, handle_function_call
+    from model_tools import get_tool_definitions, handle_function_call
 
     # Hermes' own schema->signature mapper (shared with the codex-facing
     # hermes-tools MCP server) so both bridges track core's typing rules.
@@ -47,9 +47,7 @@ def create_server():
         and isinstance(item.get("function"), dict)
         and item["function"].get("name")
     }
-    # Session search has a native standalone DB path; the other loop tools
-    # still require a live Hermes AIAgent and remain owned by Claude here.
-    unsupported = set(_AGENT_LOOP_TOOLS) - {"session_search"}
+    unsupported = unbridged_tools()
     exposed_tools = [name for name in functions if name not in unsupported]
     server = MCPServer(
         WORKER_MCP_SERVER,

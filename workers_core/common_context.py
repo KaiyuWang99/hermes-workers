@@ -7,6 +7,8 @@ import os
 from pathlib import Path
 from typing import Iterable, Mapping
 
+from .common_mcp import unbridged_tools
+
 
 logger = logging.getLogger(__name__)
 
@@ -58,6 +60,7 @@ def _profile_context_prompt(
         get_builtin_memory_store_flags,
         load_on_disk_store,
     )
+    from toolsets import resolve_toolset
 
     home = Path(hermes_home).expanduser().resolve()
     cwd = Path(workspace).expanduser().resolve()
@@ -100,8 +103,19 @@ def _profile_context_prompt(
                 if missing_auto:
                     logger.warning("skills.auto_load unavailable: %s", ", ".join(missing_auto))
         if policy["skill_index"] and policy["hermes_tools"] and "skills" in selected_toolsets:
+            # Without tool names, core hides every Skill that requires a tool. These
+            # names go by toolset, so a tool that Hermes hides at run time counts as
+            # present. Core adds the Kanban tools for each worker, and a CLI's own
+            # shell and file tools stand in for Hermes' versions.
+            tools = {
+                tool
+                for name in (*selected_toolsets, "kanban")
+                for tool in resolve_toolset(name)
+            }
             skills_index = build_skills_system_prompt(
-                available_toolsets=selected_toolsets, skills_dir_override=home / "skills"
+                available_tools=tools - unbridged_tools(),
+                available_toolsets=selected_toolsets,
+                skills_dir_override=home / "skills",
             )
             if skills_index:
                 parts.append(skills_index)
