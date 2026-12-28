@@ -94,6 +94,15 @@ BACKENDS: dict[str, BackendSpec] = {
         supervises_children=True,
         selection_fields=("model", "reasoning_effort", "binary", "permission_mode"),
     ),
+    "antigravity": BackendSpec(
+        id="antigravity",
+        label="Antigravity",
+        module="antigravity",
+        model_source="cli",
+        option_kind="reasoning_effort",
+        supervises_children=True,
+        selection_fields=("model", "reasoning_effort", "binary"),
+    ),
 }
 
 EXTERNAL_BACKENDS: tuple[BackendSpec, ...] = tuple(

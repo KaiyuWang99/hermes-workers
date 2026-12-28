@@ -10,6 +10,14 @@ from typing import Any, Iterable
 WORKER_MCP_SERVER = "hermes-worker"
 
 
+def unbridged_tools() -> set[str]:
+    """Hermes tools that need a live Hermes agent, so no CLI gets them over MCP."""
+    from model_tools import _AGENT_LOOP_TOOLS
+
+    # Session search has a native standalone DB path.
+    return set(_AGENT_LOOP_TOOLS) - {"session_search"}
+
+
 def _native_mcp_modules():
     """Return Hermes' MCP common/config/transport modules on any known layout.
 

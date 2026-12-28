@@ -13,8 +13,8 @@ Hermes Kanban dispatch
 
 Hermes owns the board lifecycle and runtime services. The router selects an
 adapter and resolves one context snapshot; adapters serialize it for their CLI.
-Native workers call the original launcher. Claude, OpenCode, Codex and Qoder
-are peer adapters, not subtypes of the Claude implementation.
+Native workers call the original launcher. Claude, OpenCode, Codex, Qoder
+and Antigravity are peer adapters, not subtypes of the Claude implementation.
 
 | Module | Responsibility |
 | --- | --- |
@@ -102,6 +102,19 @@ Qoder keeps its own login. The adapter strips `QODER_AGENT_SDK_*`,
 `QODER_SDK_*` and `QODER_SESSION_TYPE` from the child environment, because a CLI
 launched from inside a Qoder session otherwise rejects headless mode with
 `sdk_worker_removed`.
+
+Antigravity runs `agy acp` under `antigravity_runner.py`, which speaks the Agent
+Client Protocol over stdio. The runner starts `capability_mcp.py` first, over
+loopback HTTP instead of stdio, and sends operator comments into the running turn.
+The tool server saves a result that `agy` would cut in the run's private folder,
+which `process_group.supervise` removes after the run.
+`agy` reports a failed model call as assistant text with a normal end of turn, so
+the runner recognizes that text, classifies it with Hermes' own classifier and
+exits 75, 78 or 1 like a native worker. A turn that ends without a hand-off gets
+Hermes' own reminder, at most twice. Antigravity keeps its own login.
+Once Google answers 403, `antigravity_account.py` stops every profile under the
+same Hermes root: each start of `agy`, each message to it and each wait for it
+checks for that first.
 
 ## Compatibility and remaining coupling
 

@@ -18,7 +18,12 @@ from typing import Any
 from ..config import hermes_root
 from ..credentials import rotate_credential
 from ..provider_errors import classify, normalize_error
-from ..runner_support import install_terminate_handlers, terminate_child
+from ..runner_support import (
+    heartbeat as _heartbeat,
+    install_terminate_handlers,
+    liveness_grace_seconds as _liveness_grace_seconds,
+    terminate_child,
+)
 from ..fallbacks import result_event
 from .claudecode import _CLAUDE_SETTINGS_ENV_VARS, _apply_provider_env
 from .claude_proxy import BuiltinClaudeProxy
@@ -30,39 +35,6 @@ _TAIL_LIMIT = 64 * 1024
 _HEARTBEAT_INTERVAL = 30.0
 _active_child: subprocess.Popen[bytes] | None = None
 _session_claim_taken = False
-
-
-def _heartbeat() -> None:
-    """Extend the claim and stamp liveness through Hermes' own worker bridge.
-
-    ``heartbeat_current_worker_from_env`` is the call a native worker's agent
-    loop makes as a side effect of real progress, so reusing it inherits core's
-    rate limit, run-id fence, and claim-TTL extension instead of the runner
-    keeping a liveness rule the board cannot compare against.
-    """
-    try:
-        from tools.kanban_tools import heartbeat_current_worker_from_env
-
-        heartbeat_current_worker_from_env()
-    except Exception as exc:
-        logger.debug("_heartbeat: kanban heartbeat failed: %s", exc)
-
-
-def _liveness_grace_seconds() -> float:
-    """Silence still worth reporting as liveness, read from core.
-
-    ``release_stale_claims`` reclaims a live PID whose heartbeat is older than
-    ``DEFAULT_CLAIM_HEARTBEAT_MAX_STALE_SECONDS`` as wedged, so heartbeating
-    past that point only hides the stall.  Tolerating exactly core's threshold
-    keeps a slow upstream turn alive without making a wedged worker look busy.
-    """
-    try:
-        from hermes_cli.kanban_db import DEFAULT_CLAIM_HEARTBEAT_MAX_STALE_SECONDS
-
-        return float(DEFAULT_CLAIM_HEARTBEAT_MAX_STALE_SECONDS)
-    except Exception as exc:
-        logger.debug("_liveness_grace_seconds: default unavailable: %s", exc)
-        return 3600.0
 
 
 def _reported_status(text: str) -> int | None:

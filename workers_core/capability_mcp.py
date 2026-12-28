@@ -3,11 +3,17 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
+import socket
 import sys
+import tempfile
 from typing import Any
 
-from .common_mcp import WORKER_MCP_SERVER
+from .common_mcp import WORKER_MCP_SERVER, unbridged_tools
+
+#: agy 1.6.4 cuts the middle out of a tool result above 10 KiB.
+_RESULT_LIMIT_BYTES = 10_000
 
 
 def _toolsets(key: str = "WORKERS_HERMES_TOOLSETS") -> list[str]:
@@ -18,12 +24,40 @@ def _toolsets(key: str = "WORKERS_HERMES_TOOLSETS") -> list[str]:
     return [str(item) for item in value if str(item).strip()]
 
 
+def _tool_meta(name: str) -> dict[str, Any] | None:
+    """Load the schemas that every card needs up front.
+
+    Antigravity lists an MCP tool by name only unless the tool asks for this, and
+    the model then has to look the arguments up. Other clients ignore the key.
+    """
+    if name.startswith("kanban_") or name in {"skill_query", "skill_view"}:
+        return {"antigravity/alwaysLoad": True}
+    return None
+
+
+def _whole(tool_name: str, result: str) -> str:
+    """Keep a result whole for a CLI that cuts long ones: save it and name the file.
+
+    A preview does not do, because a model then acts on half a card or half a Skill.
+    """
+    results = os.environ.get("WORKERS_RESULT_DIR")
+    if not results or len(result.encode()) <= _RESULT_LIMIT_BYTES:
+        return result
+    handle, path = tempfile.mkstemp(prefix=f"{tool_name}-", suffix=".txt", dir=results)
+    with open(handle, "w", encoding="utf-8") as file:
+        file.write(result)
+    return (
+        f"This result is too long to show here. All of it is in {path}. "
+        "Read that file to its end with your file tool before you go on."
+    )
+
+
 def create_server():
     from hermes_cli.plugins import discover_plugins
 
     discover_plugins()
     from mcp.server import MCPServer
-    from model_tools import _AGENT_LOOP_TOOLS, get_tool_definitions, handle_function_call
+    from model_tools import get_tool_definitions, handle_function_call
 
     # Hermes' own schema->signature mapper (shared with the codex-facing
     # hermes-tools MCP server) so both bridges track core's typing rules.
@@ -47,9 +81,7 @@ def create_server():
         and isinstance(item.get("function"), dict)
         and item["function"].get("name")
     }
-    # Session search has a native standalone DB path; the other loop tools
-    # still require a live Hermes AIAgent and remain owned by Claude here.
-    unsupported = set(_AGENT_LOOP_TOOLS) - {"session_search"}
+    unsupported = unbridged_tools()
     exposed_tools = [name for name in functions if name not in unsupported]
     server = MCPServer(
         WORKER_MCP_SERVER,
@@ -73,17 +105,21 @@ def create_server():
                     # Reuse the registered native handler, including defaults,
                     # profile DB resolution and connection cleanup. The generic
                     # model dispatcher deliberately rejects agent-loop names.
-                    return registry.dispatch(
-                        tool_name, args, current_session_id=session_id
+                    return _whole(
+                        tool_name,
+                        registry.dispatch(tool_name, args, current_session_id=session_id),
                     )
-                return handle_function_call(
+                return _whole(
                     tool_name,
-                    args,
-                    task_id=task_id,
-                    session_id=session_id,
-                    enabled_tools=exposed_tools,
-                    enabled_toolsets=enabled_toolsets or None,
-                    disabled_toolsets=disabled_toolsets,
+                    handle_function_call(
+                        tool_name,
+                        args,
+                        task_id=task_id,
+                        session_id=session_id,
+                        enabled_tools=exposed_tools,
+                        enabled_toolsets=enabled_toolsets or None,
+                        disabled_toolsets=disabled_toolsets,
+                    ),
                 )
 
             dispatch.__name__ = tool_name
@@ -94,17 +130,46 @@ def create_server():
 
         handler = make_handler(name)
         try:
-            server.add_tool(handler, name=name, description=handler.__doc__)
+            server.add_tool(
+                handler, name=name, description=handler.__doc__, meta=_tool_meta(name)
+            )
         except TypeError:
             server.tool(name=name, description=handler.__doc__)(handler)
     return server
+
+
+async def _serve_http(server: Any, listener: socket.socket, token: str) -> None:
+    """Serve the tools on a loopback socket that the runner opened for this run."""
+    import uvicorn
+
+    # The worker log belongs to the card; session start and stop lines are noise there.
+    logging.getLogger("mcp").setLevel(logging.WARNING)
+    app = server.streamable_http_app(json_response=True, stateless_http=True)
+
+    async def authorized(scope: Any, receive: Any, send: Any) -> None:
+        expected = f"Bearer {token}".encode()
+        if scope["type"] == "http" and dict(scope["headers"]).get(b"authorization") != expected:
+            await send({"type": "http.response.start", "status": 401, "headers": []})
+            await send({"type": "http.response.body", "body": b""})
+            return
+        await app(scope, receive, send)
+
+    config = uvicorn.Config(authorized, log_level="warning")
+    await uvicorn.Server(config).serve(sockets=[listener])
 
 
 def main() -> int:
     import asyncio
 
     async def run() -> None:
-        await create_server().run_stdio_async()
+        server = create_server()
+        listener = os.environ.get("WORKERS_BRIDGE_FD")
+        if listener is None:
+            await server.run_stdio_async()
+            return
+        await _serve_http(
+            server, socket.socket(fileno=int(listener)), os.environ["WORKERS_BRIDGE_TOKEN"]
+        )
 
     try:
         asyncio.run(run())
