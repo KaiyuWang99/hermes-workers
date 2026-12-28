@@ -14,6 +14,7 @@ resolved launch inputs to each CLI.
 | OpenCode | Hermes SDK model menu | Selected provider/model's CLI `variants` | Native OpenCode loop; Hermes credential overlays |
 | Codex | Codex `model/list` | Selected model's advertised reasoning efforts | `codex exec --json`; failures are recorded, not rotated or fallen back |
 | Qoder Worker | Qoder CLI `--list-models` | Qoder CLI reasoning levels (`auto` … `ultracode`) | `qoderclicn --print` headless; Qoder CN login, Kanban MCP over stdio |
+| Echo Worker | none | none | Credential-free Python fake runner; contract and smoke backend (`[kanban-worker-exit] rc=` 0/75/78) |
 
 ## Features
 

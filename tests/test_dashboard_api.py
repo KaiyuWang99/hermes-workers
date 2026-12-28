@@ -424,6 +424,101 @@ def test_native_doctor_marks_cli_and_authentication_not_applicable():
     assert checks["execution"]["status"] == "not_tested"
 
 
+def test_healthy_echo_doctor_passes_without_credentials(monkeypatch):
+    """model_source="none" is not a credential requirement: Echo is healthy."""
+    api = load_api()
+    from workers_core.config import default_config
+
+    monkeypatch.setattr(
+        api,
+        "doctor_backend",
+        lambda *_: {
+            "backend": "echo", "binary": "/usr/bin/python3", "binary_ok": True,
+            "version": "Python 3.14.9", "version_ok": True, "ok": True,
+        },
+    )
+    result = api.doctor_draft({"backend": "echo", "configuration": default_config()})
+    checks = result["diagnostics"]
+    assert checks["cli"]["status"] == "passed"
+    assert checks["authentication"]["status"] == "not_applicable"
+    assert result["ok"] is True
+
+
+def test_cli_backend_without_login_result_is_not_credentialed(monkeypatch):
+    api = load_api()
+    from workers_core.config import default_config
+
+    monkeypatch.setattr(
+        api,
+        "doctor_backend",
+        lambda *_: {"backend": "codex", "binary": "", "binary_ok": True, "ok": True},
+    )
+    result = api.doctor_draft({"backend": "codex", "configuration": default_config()})
+    checks = result["diagnostics"]
+    assert checks["authentication"]["status"] == "not_checked"
+    assert "hermes-credential-pool" not in str(checks["authentication"])
+
+
+def test_registered_external_backend_is_served_by_dashboard_routes():
+    """A backend registered through the canonical registry must resolve on
+    dashboard routes without any plugin-process-specific import path."""
+    import sys
+    from types import ModuleType
+
+    from workers_core.backend_registry import (
+        BackendSpec,
+        register_backend,
+        unregister_backend,
+    )
+
+    module = ModuleType("extw_pkg.ext_dash_adapter")
+    parent = sys.modules.setdefault("extw_pkg", ModuleType("extw_pkg"))
+    parent.__path__ = []
+    for name in (
+        "defaults", "validate_settings", "validate_selection",
+        "model_options", "list_models", "doctor", "spawn",
+    ):
+        setattr(module, name, lambda *args, **kwargs: None)
+    sys.modules["extw_pkg.ext_dash_adapter"] = module
+    try:
+        register_backend(
+            BackendSpec(
+                id="ext-dash",
+                label="Dash Worker",
+                module="extw_pkg.ext_dash_adapter",
+                model_source="cli",
+                option_kind=None,
+                supervises_children=True,
+                selection_fields=("model",),
+            )
+        )
+        api = load_api()
+        from workers_core.config import default_config
+
+        state = api.get_state()
+        assert "ext-dash" in {backend["id"] for backend in state["backends"]}
+
+        document = default_config()
+        document["routes_by_assignee"] = {"default": "ext-dash"}
+        monkeypatch = pytest.MonkeyPatch()
+        monkeypatch.setattr(
+            api,
+            "doctor_backend",
+            lambda backend, config: {
+                "backend": backend, "binary_ok": True, "version_ok": True, "ok": True,
+            },
+        )
+        try:
+            result = api.doctor_draft({"backend": "ext-dash", "configuration": document})
+        finally:
+            monkeypatch.undo()
+        assert result["backend"] == "ext-dash"
+    finally:
+        unregister_backend("ext-dash")
+        sys.modules.pop("extw_pkg.ext_dash_adapter", None)
+        sys.modules.pop("extw_pkg", None)
+
+
 def test_draft_environment_check_does_not_save_or_expose_cli_output(monkeypatch):
     api = load_api()
     from workers_core.config import default_config, validate_config

@@ -235,3 +235,53 @@ def test_inheritance_requires_object(value):
     document["inheritance"] = value
     with pytest.raises(ValueError, match="inheritance must be an object"):
         config.validate_config(document)
+
+
+def test_broken_adapter_isolated_from_configuration():
+    """An unimportable adapter must not poison the whole configuration."""
+    from workers_core.backend_registry import (
+        BACKENDS,
+        BackendSpec,
+        _refresh_external_backends,
+        unregister_backend,
+    )
+
+    # Direct injection: state that predates registration-time import
+    # validation, or a module evicted after registration (plugin reload).
+    BACKENDS["ext-broken"] = BackendSpec(
+        id="ext-broken",
+        label="Broken",
+        module="no_such_module_q45",
+        model_source="cli",
+        option_kind=None,
+        supervises_children=True,
+        selection_fields=("model",),
+    )
+    _refresh_external_backends()
+    try:
+        document = config.default_config()
+        # The broken backend gets a disabled placeholder; healthy defaults survive.
+        assert document["workers"]["ext-broken"] == {"enabled": False}
+        assert document["workers"]["claude-code"]["enabled"] is False
+        assert document["workers"]["claude-code"]["sync_hermes_hooks"] is False
+
+        normalized = config.validate_config(document)
+        assert normalized["workers"]["ext-broken"] == {"enabled": False}
+
+        # An explicitly configured broken backend stays saved, unvalidated,
+        # and never aborts the rest of the document.
+        document["workers"]["ext-broken"] = {"enabled": True, "model": "kept"}
+        document["workers"]["codex"]["model"] = "fixture-codex-model"
+        normalized = config.validate_config(document)
+        assert normalized["workers"]["ext-broken"] == {"enabled": True, "model": "kept"}
+        assert normalized["workers"]["codex"]["model"] == "fixture-codex-model"
+    finally:
+        unregister_backend("ext-broken")
+
+
+def test_invalid_explicit_settings_name_the_backend():
+    document = config.default_config()
+    document["workers"]["codex"]["model"] = "fixture-codex-model"
+    document["workers"]["qoder"]["permission_mode"] = 7
+    with pytest.raises(ValueError, match="workers.qoder"):
+        config.validate_config(document)

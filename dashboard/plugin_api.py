@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import logging
 import re
 import sys
 import threading
@@ -23,6 +24,27 @@ from workers_core.registry import doctor_backend, list_backend_models  # noqa: E
 from workers_core.backend_registry import EXTERNAL_BACKENDS, get_backend  # noqa: E402
 from workers_core.compat import check as check_compatibility  # noqa: E402
 from workers_core.options import get_backend_options  # noqa: E402
+
+logger = logging.getLogger(__name__)
+
+
+def _bootstrap_external_backends() -> None:
+    """Run the canonical entry-point discovery in this process.
+
+    The dashboard may mount without the plugin's ``register()`` having run
+    here (separate process or import order), so bootstrap the same
+    idempotent discovery the plugin uses; external backends must be visible
+    to every dashboard route, not only to the dispatcher process.
+    """
+    try:
+        from workers_core.backend_registry import discover_external_backends
+
+        discover_external_backends()
+    except Exception as exc:  # diagnostics must never block the mount
+        logger.warning("Workers dashboard: external backend discovery failed: %s", exc)
+
+
+_bootstrap_external_backends()
 
 
 router = APIRouter()
@@ -188,8 +210,29 @@ def doctor(backend: str = "native") -> dict[str, Any]:
     return response
 
 
+def _credential_policy(backend: str) -> str:
+    """Explicit per-backend credential requirement.
+
+    ``model_source`` describes where models come from, not a universal
+    credential policy: Hermes-pool backends (``model_source="hermes"`` or
+    ``inherit_credentials``) need a pool credential; CLI backends authenticate
+    through their own login (reported as ``login_ok``); ``model_source="none"``
+    backends (Native, Echo) need no credential at all.
+    """
+    try:
+        spec = get_backend(backend)
+    except ValueError:
+        return "none"
+    if spec.model_source == "hermes" or spec.inherit_credentials:
+        return "hermes-pool"
+    if spec.model_source == "cli":
+        return "cli-login"
+    return "none"
+
+
 def _diagnostic_checks(backend: str, result: dict[str, Any], *, scope: str) -> dict[str, Any]:
     """Expose local readiness checks without raw CLI output or account details."""
+    policy = _credential_policy(backend)
     cli: dict[str, Any] = {
         "status": "not_applicable" if backend == "native" else "not_checked"
     }
@@ -211,14 +254,14 @@ def _diagnostic_checks(backend: str, result: dict[str, Any], *, scope: str) -> d
                 cli["version"] = capabilities["version"]
 
     auth: dict[str, Any] = {
-        "status": "not_applicable" if backend == "native" else "not_checked"
+        "status": "not_applicable" if policy == "none" else "not_checked"
     }
     if "login_ok" in result:
         auth["source"] = f"{backend}-login"
         auth["status"] = "passed" if result["login_ok"] else "failed"
         if not result["login_ok"]:
             auth["message"] = f"{get_backend(backend).label} login is unavailable."
-    elif backend != "native":
+    elif policy == "hermes-pool":
         credential = result.get("credential") or {}
         auth.update(source="hermes-credential-pool", configured=bool(credential.get("configured")))
         if "available" in credential:
@@ -229,6 +272,8 @@ def _diagnostic_checks(backend: str, result: dict[str, Any], *, scope: str) -> d
             auth["status"] = "passed" if auth["available"] else "failed"
             if not auth["available"]:
                 auth["message"] = "A Hermes credential is configured but currently unavailable."
+    elif policy == "cli-login":
+        auth["message"] = "The backend reported no CLI login result."
 
     return {
         "backend": backend,
@@ -250,7 +295,12 @@ def _doctor_response(backend: str, document: dict[str, Any], *, scope: str) -> d
         raise HTTPException(status_code=503, detail="The local environment check could not complete.") from None
     checks = _diagnostic_checks(backend, result, scope=scope)
     response = {
-        "ok": backend == "native" or all(checks[key]["status"] == "passed" for key in ("cli", "authentication")),
+        # A check is acceptable when it passed or the backend does not require
+        # it at all (Native, Echo): credential policy is per backend, not universal.
+        "ok": all(
+            checks[key]["status"] in ("passed", "not_applicable")
+            for key in ("cli", "authentication")
+        ),
         "backend": backend,
         "diagnostics": checks,
         # Top level so native and external backends share the same plugin

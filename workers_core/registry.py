@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .backend_registry import EXTERNAL_BACKENDS, get_backend
+from .backend_registry import BACKENDS, EXTERNAL_BACKENDS, get_backend
 from .config import load_config, normalize_assignee
 
 
@@ -22,8 +22,25 @@ def resolve_backend(task: Any, document: dict[str, Any] | None = None) -> str:
     enabled = enabled_backends(config)
     assignee = normalize_assignee(getattr(task, "assignee", ""))
     routed = str((config.get("routes_by_assignee") or {}).get(assignee) or "")
-    if routed in enabled:
-        return routed
+    if routed:
+        # An explicitly assigned backend must be servable: a stale route (the
+        # backend was unregistered) or an unimportable adapter fails closed
+        # with an actionable message instead of silently falling back.
+        spec = BACKENDS.get(routed)
+        if spec is None:
+            raise ValueError(
+                f"worker route {assignee!r} -> {routed!r}: no such backend is "
+                "registered (stale route? register it again or remove the route)"
+            )
+        try:
+            spec.load()
+        except Exception as exc:
+            raise ValueError(
+                f"worker route {assignee!r} -> {routed!r}: backend module "
+                f"{spec.module!r} failed to import: {type(exc).__name__}: {exc}"
+            ) from exc
+        if routed in enabled:
+            return routed
     if len(enabled) == 1:
         return enabled[0]
     if not enabled:
@@ -37,9 +54,16 @@ def resolve_backend(task: Any, document: dict[str, Any] | None = None) -> str:
 
 def backend_module(backend: str):
     try:
-        return get_backend(backend).load()
+        spec = get_backend(backend)
     except ValueError as exc:
         raise RuntimeError(f"unknown worker backend: {backend!r}") from exc
+    try:
+        return spec.load()
+    except Exception as exc:
+        raise RuntimeError(
+            f"worker backend {backend!r} module {spec.module!r} failed to import: "
+            f"{type(exc).__name__}: {exc}"
+        ) from exc
 
 
 def spawn_task(task: Any, workspace: str, *, board: str | None = None) -> int:
