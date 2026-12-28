@@ -14,6 +14,7 @@ resolved launch inputs to each CLI.
 | OpenCode | Hermes SDK model menu | Selected provider/model's CLI `variants` | Native OpenCode loop; Hermes credential overlays |
 | Codex | Codex `model/list` | Selected model's advertised reasoning efforts | `codex exec --json`; failures are recorded, not rotated or fallen back |
 | Qoder Worker | Qoder CLI `--list-models` | Qoder CLI reasoning levels (`auto` … `ultracode`) | `qoderclicn --print` headless; Qoder CN login, Kanban MCP over stdio |
+| Antigravity | Models that the signed-in account offers | Selected model's reasoning levels | Unmodified `agy acp`; Antigravity login, Hermes tools over loopback HTTP |
 
 ## Features
 
@@ -25,8 +26,8 @@ resolved launch inputs to each CLI.
 - Backend-specific option sources instead of one universal effort list.
 - Hermes-owned credential pool and provider resolution; no provider aliases or
   endpoint tables in the plugin.
-- Shared Hermes fallback chain for Claude Code and OpenCode. Codex and Qoder
-  keep their own login and fallback behavior.
+- Shared Hermes fallback chain for Claude Code and OpenCode. Codex, Qoder and
+  Antigravity keep their own login and fallback behavior.
 - Labeled environment checks that never save the draft or run a model task.
 - Per-assignee routing through `routes_by_assignee`; the settings page edits one
   external backend at a time.
@@ -42,6 +43,9 @@ resolved launch inputs to each CLI.
   - Qoder CN CLI (`qoderclicn`) with a completed `qoderclicn login`; the
     international `qoder` binary is also recognized. Install it from
     <https://docs.qoder.cn/cli/installation>.
+  - Antigravity CLI (`agy`) `1.6+` with a completed `agy login`, and
+    `"toolPermission": "always-proceed"` in
+    `~/.gemini/antigravity-cli/settings.json`.
 - Provider credentials configured in Hermes (credential pool or model config).
   The plugin does not store API keys in this repository.
 
@@ -106,6 +110,7 @@ the stored `workers.<backend>` entry and validated by that backend:
 | OpenCode | model, variant, user/project configuration inheritance | `binary`, `agent` |
 | Codex | model, reasoning, fast tier, user configuration | `binary`, `codex_home`, `sandbox`, `network_access`, `ephemeral` |
 | Qoder Worker | model, reasoning | `binary`, `permission_mode` |
+| Antigravity | model, reasoning | `binary` |
 | Hermes Native | none (uses Hermes profile settings) | none |
 
 Empty `tools: []` is passed as `--tools ""`, which Claude Code documents as
@@ -155,6 +160,40 @@ child environment. Without that, a CLI
 launched from inside a Qoder session rejects headless mode with
 `sdk_worker_removed`. Qoder authenticates through its own `qoderclicn login`;
 Workers never reads or stores that credential.
+
+### Antigravity
+
+Antigravity runs the unmodified `agy acp` server with its own login, system
+prompt, tools and project rules. Workers sends the Hermes context as the first
+user prompt and never reads the login.
+
+- **Choices:** the card's model and reasoning level win over the settings. A level
+  that the model lacks becomes the nearest weaker one, or the model's weakest one
+  if there is none, so `none` can still run at `low`. A model that the account
+  lacks blocks the card and lists the available models.
+- **Tools:** the runner starts the `hermes-worker` MCP server before `agy`, on a
+  loopback port with a token for that run, because `agy` drops a server that needs
+  more than about six seconds to start. Hermes' terminal, file and code tools are
+  left out: `agy` has its own, and its hooks only see those. `agy` shows only the
+  start and the end of a tool result above 10 KB, so the server saves a longer one
+  in the run's private folder and tells the worker to read it there.
+- **Approvals:** nobody can answer an approval request, so the runner rejects any
+  that `always-proceed` still lets through, such as an explicit `ask` rule.
+- **Limits:** `agy` silently cuts a prompt near 192,000 bytes, so Workers refuses a
+  longer one before launch. Goal-mode cards are refused.
+- **Long cards:** `agy` summarizes a long conversation, and the summary can cut the
+  end of a long first prompt. `/context` in `agy` shows at how many tokens that
+  happens. `AGY_CLI_AUTO_COMPACT_OVERRIDE` in the gateway's environment changes it.
+- **Failures:** a quota or provider outage requeues the card without counting a
+  failure. A 403 can mean a suspended account, so it blocks that card and every
+  other running Antigravity card under the same Hermes root.
+  `state/antigravity-denied.txt` in that root then prevents every later start until
+  you have checked the account and deleted the file.
+- **Stored prompts:** `agy` keeps each conversation under `~/.gemini/antigravity-cli`,
+  with the whole worker prompt in it, such as SOUL, memory and Skills.
+
+Google's terms apply to your login. Read them before you run unattended workers on
+a personal account.
 
 ## Adding another backend
 

@@ -8,18 +8,27 @@ from workers_core.backends import claudecode, codex, opencode, qoder
 
 
 def test_static_backend_specs_are_complete_and_public_view_is_limited():
-    assert set(BACKENDS) == {"native", "claude-code", "opencode", "codex", "qoder"}
+    assert set(BACKENDS) == {
+        "native",
+        "claude-code",
+        "opencode",
+        "codex",
+        "qoder",
+        "antigravity",
+    }
     assert {spec.id for spec in EXTERNAL_BACKENDS} == {
         "claude-code",
         "opencode",
         "codex",
         "qoder",
+        "antigravity",
     }
     assert get_backend("native").label == "Hermes Native"
     assert get_backend("claude-code").label == "Claude Code"
     assert get_backend("opencode").label == "OpenCode Worker"
     assert get_backend("codex").label == "Codex"
     assert get_backend("qoder").label == "Qoder Worker"
+    assert get_backend("antigravity").label == "Antigravity"
     assert get_backend("claude-code").inherit_credentials is True
     assert get_backend("claude-code").supervises_children is True
     assert get_backend("opencode").supervises_children is True

@@ -41,6 +41,11 @@ OPTIONAL: tuple[tuple[str, str], ...] = (
     ("hermes_cli.inventory", "load_picker_context"),
     ("agent.transports.codex_app_server", "CodexAppServerClient"),
     ("hermes_cli.kanban_db", "DEFAULT_CLAIM_HEARTBEAT_MAX_STALE_SECONDS"),
+    ("agent.kanban_stop", "build_kanban_stop_nudge"),
+    ("agent.reasoning_effort", "clamp_effort"),
+    ("hermes_cli.quiet_single_query", "KANBAN_WORKER_EXIT_TRAILER"),
+    ("hermes_cli.turn_exit", "turn_exit_code"),
+    ("tools.kanban_tools", "inject_new_comments_from_env"),
 )
 
 _warned_optional: set[str] = set()

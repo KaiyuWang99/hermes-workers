@@ -17,6 +17,18 @@ workers. If Hermes moves that resolution, native
 workers may lose `api_mode`, but the plugin must not re-implement the route.
 Verify: `python -c "import inspect; from agent.managed_worker import _construct_agent; print(inspect.getsource(_construct_agent))"`.
 
+## Antigravity
+
+- Confirm `build_kanban_stop_nudge`, `clamp_effort`, `KANBAN_WORKER_EXIT_TRAILER`,
+  `turn_exit_code` and `inject_new_comments_from_env` keep their signatures.
+  Verify: `pytest -q tests/test_antigravity_backend.py`.
+- After an `agy` update, confirm that a failed model call still arrives as text that
+  starts with `⚠ agent executor error:`. Otherwise a quota wall or a suspension
+  looks like a finished turn. Verify: point `GOOGLE_GEMINI_BASE_URL` at a local
+  server that answers 429 and 403.
+- After an `agy` update, confirm that it still shows an MCP result of
+  `_RESULT_LIMIT_BYTES` in `capability_mcp.py` whole.
+
 ## Desktop settings
 
 - Confirm every named export imported at the top of `desktop/plugin.js` still
